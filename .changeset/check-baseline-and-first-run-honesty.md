@@ -51,9 +51,10 @@ asserted the stack.
 
 **A declared surface that could not be read exits 4.**
 
-Notes had no exit-code consequence, so "no fields recognised in its Data Model"
+Notes had no exit-code consequence, so a type block with no readable fields
 was green *and* raised the percentage, because unparsed content leaves the
-denominator. `CheckResult` now carries `unassessed`, the subset of notes naming
+denominator. A Data Model written as prose declares nothing and is not
+unassessed. `CheckResult` now carries `unassessed`, the subset of notes naming
 a surface the author declared that could not be read, and `check` exits 4 for
 it. `--allow-unassessed` accepts it deliberately.
 
