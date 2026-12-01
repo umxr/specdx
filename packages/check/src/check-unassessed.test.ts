@@ -41,16 +41,30 @@ describe("runCheck reports surfaces it could not assess", () => {
     expect(result.unassessed[0]).toMatch(/api-001/);
   });
 
-  it("records a Data Model it could not parse", async () => {
+  it("records Data Model field lines that no type heading claims", async () => {
     const unreadable = spec(
       "technical-design",
       "td-001",
-      "## Data Model\n\nThe shape is described in the ERD attached to the ticket.\n",
+      "## Data Model\n\n- id: string\n- email: string\n",
     );
 
     const result = await runCheck([unreadable], FIXTURES_DIR);
 
     expect(result.unassessed.join(" ")).toMatch(/td-001/);
+  });
+
+  it("does not treat a prose Data Model as an unassessed surface", async () => {
+    // Prose declares nothing checkable (issue #38). Exiting 4 for it would
+    // fail every project that describes its data model in words.
+    const prose = spec(
+      "technical-design",
+      "td-002",
+      "## Data Model\n\nThe shape is described in the ERD attached to the ticket.\n",
+    );
+
+    const result = await runCheck([prose], FIXTURES_DIR);
+
+    expect(result.unassessed).toEqual([]);
   });
 
   it("leaves unassessed empty when every declared surface was read", async () => {
