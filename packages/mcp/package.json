@@ -25,8 +25,8 @@
     "@specdx/pack": "workspace:*",
     "@specdx/diff": "workspace:*",
     "@specdx/check": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.27.0",
-    "zod": "^3.23.0"
+    "@modelcontextprotocol/sdk": "^1.32.0",
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "typescript": "^5.7.0"

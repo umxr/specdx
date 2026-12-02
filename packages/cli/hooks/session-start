@@ -40,7 +40,7 @@ escape_for_json() {
 #   1. the CLI bundled in this very package (${CLAUDE_PLUGIN_ROOT}/dist/main.js)
 #   2. the project's own devDependency, so a pinned version wins
 #   3. PATH
-#   4. npx, which resolves the registry's `latest` and needs the network
+#   4. npx, pinned to this plugin's version so its cache can answer
 PLUGIN_MAIN="${CLAUDE_PLUGIN_ROOT:-${SCRIPT_ROOT:-}}"
 [ -z "$PLUGIN_MAIN" ] && PLUGIN_MAIN="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -51,7 +51,17 @@ elif [ -x "${PROJECT_ROOT}/node_modules/.bin/specdx" ]; then
 elif command -v specdx >/dev/null 2>&1; then
     SPECDX="specdx"
 elif command -v npx >/dev/null 2>&1; then
-    SPECDX="npx --yes specdx"
+    # Pin npx to this plugin's own version. An exact version is immutable, so
+    # npx may take it from its cache without asking the registry: about 0.6s
+    # a call instead of 1.3s, and the CLI matches the skills beside it. A
+    # marketplace install has no dist/, so this is the path most sessions take.
+    PLUGIN_VERSION="$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+        "${PLUGIN_MAIN}/package.json" 2>/dev/null | head -n 1)"
+    if [ -n "$PLUGIN_VERSION" ]; then
+        SPECDX="npx --yes --prefer-offline specdx@${PLUGIN_VERSION}"
+    else
+        SPECDX="npx --yes specdx"
+    fi
 else
     # No way to run specdx — exit silently
     exit 0
@@ -77,9 +87,22 @@ truncate_lines() {
     '
 }
 
-validate_out="$(run_specdx "$PROJECT_ROOT" validate)" || validate_out="(validate failed)"
-graph_out="$(run_specdx "$PROJECT_ROOT" graph | truncate_lines "$MAX_GRAPH_LINES")" ||
-    graph_out="(graph failed)"
+# The two commands are independent, so run them at the same time. A session
+# waits for this hook before it starts.
+OUT_DIR="$(mktemp -d 2>/dev/null)" || OUT_DIR=""
+if [ -n "$OUT_DIR" ]; then
+    trap 'rm -rf "$OUT_DIR"' EXIT
+    run_specdx "$PROJECT_ROOT" validate >"$OUT_DIR/validate" &
+    run_specdx "$PROJECT_ROOT" graph >"$OUT_DIR/graph" &
+    wait
+    validate_out="$(cat "$OUT_DIR/validate")"
+    graph_out="$(truncate_lines "$MAX_GRAPH_LINES" <"$OUT_DIR/graph")"
+else
+    validate_out="$(run_specdx "$PROJECT_ROOT" validate)"
+    graph_out="$(run_specdx "$PROJECT_ROOT" graph | truncate_lines "$MAX_GRAPH_LINES")"
+fi
+[ -n "$validate_out" ] || validate_out="(validate failed)"
+[ -n "$graph_out" ] || graph_out="(graph failed)"
 
 # Build a compact summary (target: under 500 tokens)
 summary="<specdx-context>
