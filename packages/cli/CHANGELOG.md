@@ -1,5 +1,267 @@
 # specdx
 
+## 0.6.0
+
+### Minor Changes
+
+- 8b7077c: Lint AGENTS.md and CLAUDE.md with no spec suite
+
+  `specdx lint` in a project with no `spec.config.yaml` now lints its `AGENTS.md`
+  and `CLAUDE.md` instead of erroring. This is the on-ramp 0.5.0 promised and did
+  not deliver: agent linting existed but was reachable only from inside a spec
+  suite, so the users it was built for — anyone with a CLAUDE.md and no specs —
+  could not run it at all.
+
+  ```bash
+  cd any-project-with-a-claude-md
+  npx specdx lint
+  ```
+
+  A clean agent-only run says what it did and did not check:
+
+  ```
+  ✓ 1 agent file checked, no problems found.
+    No spec.config.yaml here, so no specs were checked. Run `specdx init` to add a spec suite.
+  ```
+
+  Four things it deliberately does not do:
+  - **A missing config degrades; an unusable one does not.** A malformed config,
+    a schema-invalid one, one that cannot be read, and one that is not a regular
+    file are all errors. Only genuine absence takes this path — `findConfig` is
+    now exported from `@specdx/core` so the two can be told apart before loading,
+    and it distinguishes `ENOENT`/`ENOTDIR` from every other errno rather than
+    reporting them all as "not there". A root-owned checkout read by a non-root
+    CI job is present-but-unreadable, and silently linting a narrower set there
+    would be reported as a pass.
+  - **Neither a config nor an agent file is still an error**, with the same
+    "Run 'specdx init'" guidance as before. The on-ramp must not turn "you are in
+    the wrong directory" into a pass.
+  - **`specdx lint <path>` is an error here, not a fallback.** You named a spec
+    file; linting `CLAUDE.md` instead and exiting 0 would report a pass for a file
+    nothing opened. Same on `sdx_lint({ specPath })`.
+  - **`assessed` keeps meaning "specs were assessed"**, so the vacuous-pass guard
+    it exists for is unweakened. A new `specSuite` flag is what tells a caller
+    that `specFiles: 0` is expected here rather than a suite that resolved to
+    nothing.
+
+  Agent-only mode is visible in **every** output format, not just the clean
+  pretty message: `json` and `github` carry an `agents/no-spec-suite` info
+  diagnostic. A CI job running `--format json` in a tree whose `spec.config.yaml`
+  was never checked out would otherwise read `[]` and exit 0 — byte-identical to
+  a clean suite, with the suite never opened. Info severity, so a supported
+  outcome cannot fail a build.
+
+  Behaviour inside a project that _has_ a `spec.config.yaml` is unchanged: the
+  `agents` key is still what turns agent linting on there.
+
+  `sdx_lint` over MCP behaves identically and reports `specSuite`. Both surfaces
+  call one shared `lintAgentFilesWithoutConfig` in `@specdx/lint` rather than
+  each implementing the degrade — the cli/mcp duplication has shipped a
+  divergence three times, and this is a case where the shared code can sit below
+  both instead of being pinned by a test after the fact.
+
+- adce1bd: Make `check` adoptable: a baseline, and a first run that does not lie
+
+  `specdx check` could not be turned on in a repo that already exists. It reported
+  every pre-existing finding at once, so the CI step got deleted the same day it
+  was added. It also failed maximally on stacks it could not read, and reported
+  "I could not look" as "I found nothing wrong". Four changes, all aimed at a gate
+  a team would keep switched on.
+
+  **A baseline, so the gate ratchets.**
+
+  ```bash
+  specdx check --update-baseline   # record what is accepted today
+  specdx check --baseline          # gate only on what is new
+  ```
+
+  The baseline narrows what _gates_, never what is _scored_. Coverage is computed
+  over every finding, baselined or not — a baseline that moved the number would
+  report an existing project as complete on the day it was adopted, which is issue
+  #6's vacuous 100% wearing a different hat. Entries are stored as fields rather
+  than a joined key, because the file is committed and whoever approves the diff
+  has to be able to read what is being accepted:
+
+  ```json
+  {
+    "type": "missing",
+    "category": "route",
+    "specId": "api-001",
+    "expected": "POST /invoices",
+    "count": 1
+  }
+  ```
+
+  Fingerprints exclude line numbers, because a baseline invalidated by an added
+  import is a baseline nobody keeps. They include `actual`, because an `extra`
+  finding's `expected` is the literal string "(not in spec)" and without `actual`
+  every extra finding in a spec would share one key and suppress its neighbours.
+  Counts are recorded so a second occurrence of the same drift cannot hide behind
+  the first. An unreadable baseline is refused loudly: degrading to "no entries"
+  would gate everything at once, and degrading to "suppress everything" would hide
+  real drift.
+
+  **An unrecognised stack is skipped, not failed.**
+
+  Route extraction falls back to running all three extractors and merging. On
+  NestJS, tRPC, or anything not JS, all three read nothing, so every spec'd
+  endpoint became a `missing` finding at severity error — a first run that looked
+  like total drift on a project that might be complete, for most of the market.
+  When no framework is detected _and_ the fallback read nothing, routes are now
+  skipped with a note, the pattern the ts-morph path already used. An explicit
+  `--framework` or `check.framework` still assesses, because there the user has
+  asserted the stack.
+
+  **A declared surface that could not be read exits 4.**
+
+  Notes had no exit-code consequence, so a type block with no readable fields
+  was green _and_ raised the percentage, because unparsed content leaves the
+  denominator. A Data Model written as prose declares nothing and is not
+  unassessed. `CheckResult` now carries `unassessed`, the subset of notes naming
+  a surface the author declared that could not be read, and `check` exits 4 for
+  it. `--allow-unassessed` accepts it deliberately.
+
+  Exit codes are now `0` ok, `1` errors, `3` nothing checkable, `4` a declared
+  surface could not be read — and the code is decided once, before anything is
+  printed, so the report cannot name an exit the process does not use.
+
+  **Test cases are reported but no longer scored.**
+
+  They are matched by Jaccard similarity over prose at a 0.4 threshold. Measured
+  against the real function:
+
+  ```
+  0.167  "rejects a request with an expired token"
+         vs `returns 401 when the token has expired`        -> MISSING
+  0.750  "creates an invoice"  vs `creates an invoice draft` -> COVERED
+  ```
+
+  Both correct implementations are called missing; both wrong ones pass. It
+  rewards shared vocabulary rather than shared meaning, and it is worst exactly
+  when the test plan is written before the tests by someone other than their
+  author — the workflow specdx advocates. Findings still surface at `warn`, where
+  a human can judge them, and the category is labelled "advisory, not scored" so
+  the arithmetic above it stays explicable.
+
+- a77fa19: `check` reads Data Models people actually write, and defers a draft's types
+
+  Three defects, one section. Between them, the type half of `specdx check` was
+  inert on real suites while reporting full coverage from artifacts alone.
+
+  **A description after a field's type no longer drops the field** (#51). The
+  house style for endpoints has always been `- GET /path — description`, and the
+  same em-dash after a field's type made it unreadable, so a Data Model written
+  in exactly the form the warning asked for was rejected by it:
+
+  ```markdown
+  ### TagEntry
+
+  - tag: string — the raw frontmatter token, kebab-case, also the URL segment
+  - posts: Post[] — published posts carrying the tag, newest first
+  ```
+
+  `—`, `–`, `-` and a trailing parenthetical are now all read as
+  descriptions, and only outside brackets and quotes, so a hyphen inside the type
+  still belongs to the type. The type itself may be any ordinary TypeScript
+  annotation: `"light" | "dark"`, `Record<string, number>`, `Map<string,
+Set<number>>`, `{ id: string }`, `() => void`. The previous shape allowed a
+  bare identifier and its `.<>[]` suffixes, so a string-literal union and a
+  two-parameter generic were both read as prose. A sentence is still a sentence —
+  `- Note: this table is partitioned by tenant` is not a field.
+
+  **A prose Data Model is no longer a permanent warning** (#38). Prose declares
+  no fields and is not trying to; warning once per spec on every run, with no
+  edit short of restructuring valid prose to clear it, taught people to ignore
+  every warning `check` prints. What replaced it is narrower and actionable: a
+  field line that no `### TypeName` heading claims is named, because that is a
+  declaration expecting to be checked with nothing checking it.
+
+  **A draft spec's types are planned, not missing** (#52). `status` deferred
+  declared artifacts and not Data Model types, so one spec's four planned files
+  were held back with a clear message while its two planned types were hard
+  errors and coverage fell. Types now follow the same table as artifacts:
+
+  | Spec status                     | Missing file, export or type                               | Exit code |
+  | ------------------------------- | ---------------------------------------------------------- | --------- |
+  | `draft`, `review`, `superseded` | **pending** — planned, not built. Excluded from the score. | 0         |
+  | `approved`                      | **missing** error                                          | 1         |
+
+  A type that _does_ exist is still checked field by field whatever the status —
+  the artifacts rule, unchanged: only absence is deferred. Both surfaces now read
+  the rule and the wording from one place, so they cannot drift into two policies
+  for one question again.
+
+  `--verbose` reports pending types beside pending artifacts, and `check --format
+json` carries `scanned.typesPending`.
+
+- adce1bd: Give the Claude Code plugin an install path
+
+  specdx is a Claude Code plugin, and the only documented way to get it was
+  `npm install -D specdx`. There was no `.claude-plugin/marketplace.json`, so the
+  command people actually use did not work, and the tool was invisible in the one
+  channel built for its audience:
+
+  ```bash
+  /plugin marketplace add umxr/specdx
+  /plugin install specdx@specdx
+  ```
+
+  Adding the manifest surfaced a defect that had already shipped. `plugin.json`
+  pointed skills at `./dist/skills/core`, and `dist/` is gitignored — so a
+  marketplace install, which clones source, would have installed a plugin with
+  **zero skills**. Confirmed against a clean clone:
+
+  ```
+  ✘ skills[0]: Path not found: ./dist/skills/core.
+    The runtime loader will report this as a load failure.
+  ```
+
+  The npm channel was always healthy; only the git channel was broken, which is
+  the mirror image of #24 and #29 — both of which existed only in the packaged
+  artifact. Every distribution channel has to be verified from its own artifact.
+
+  The manifest cannot name a path outside the plugin root (`../skills/skills/core`
+  is rejected as path traversal), and the root has to stay `packages/cli` because
+  `hooks.json` resolves `${CLAUDE_PLUGIN_ROOT}/hooks`. So `packages/cli/skills` is
+  now a committed copy, generated from the authored tree by
+  `scripts/sync-plugin-skills.mjs` and regenerated on every build.
+
+  A second copy that nothing checks is how two sources of truth silently disagree,
+  so `@specdx/skills` conformance fails when the trees differ by one file or one
+  byte, and packaging asserts the manifest never again names a path under `dist/`.
+  Each new guard was confirmed to fail on a planted violation before being
+  trusted.
+
+  The marketplace entry carries no version: `plugin.json` already holds the
+  authoritative one and `sync-plugin-version.mjs` stamps it, so duplicating it
+  here would be one more thing to drift.
+
+### Patch Changes
+
+- 26d9079: `agents/stale-references` no longer flags things that are not stale paths
+
+  The rule was run against the `CLAUDE.md` and `AGENTS.md` of twelve public
+  repositories. It reported 58 findings, and about 5 were real. The rest were of
+  kinds the rule now leaves alone:
+  - **Not a path.** `origin/main`, `next/font`, `bg-black/50`,
+    `ghcr.io/owner/image` and `owner/repo` have a slash and are not files. A
+    reference with no file extension is now checked only when its first segment
+    names something in the repo.
+  - **Under a directory the index skips.** `dist/extension.js` could never
+    resolve, because `dist` is never walked.
+  - **Ignored by git.** `.env` and `.local/state.json` are absent from a clean
+    checkout by design. The rule asks `git check-ignore`; outside a git
+    repository nothing changes.
+  - **Reported as removed.** A line that says a path was removed, deleted,
+    renamed, moved or replaced is a note about a file that is correctly absent.
+  - **Offered as an example.** Paths after "e.g.", "for example" or "such as" on
+    a line are illustrations.
+
+  On the same twelve repositories the rule now reports 22 findings. No finding
+  that was real was lost. About 8 of the 22 are real; most of the others name
+  files that exist only at run time or in another repository, which a static
+  check cannot tell from rot.
+
 ## 0.5.0
 
 ### Minor Changes
