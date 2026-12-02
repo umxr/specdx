@@ -5,7 +5,11 @@ import { discoverAgentFiles, DEFAULT_AGENT_PATHS, DEFAULT_MAX_TOKENS } from "./d
 import { structureRule } from "./rules/structure.js";
 import { staleReferencesRule } from "./rules/stale-references.js";
 import { sizeBudgetRule } from "./rules/size-budget.js";
-import { indexProjectFiles, createReferenceResolver } from "./resolve-reference.js";
+import {
+  indexProjectFiles,
+  createReferenceResolver,
+  createGitIgnoreCheck,
+} from "./resolve-reference.js";
 
 export type {
   AgentFile,
@@ -16,7 +20,12 @@ export type {
 } from "./types.js";
 export { discoverAgentFiles, DEFAULT_AGENT_PATHS, DEFAULT_MAX_TOKENS } from "./discover.js";
 export { extractReferences } from "./rules/stale-references.js";
-export { indexProjectFiles, createReferenceResolver, isPlaceholder } from "./resolve-reference.js";
+export {
+  indexProjectFiles,
+  createReferenceResolver,
+  createGitIgnoreCheck,
+  isPlaceholder,
+} from "./resolve-reference.js";
 
 /**
  * The agent rule set, in its own namespace.
@@ -94,7 +103,11 @@ export async function lintAgentFiles(options: LintAgentFilesOptions): Promise<Ag
   // would be pure cost.
   const exists =
     options.exists ??
-    (files.length > 0 ? createReferenceResolver(indexProjectFiles(configDir)) : () => true);
+    (files.length > 0
+      ? createReferenceResolver(indexProjectFiles(configDir), {
+          isIgnored: createGitIgnoreCheck(configDir),
+        })
+      : () => true);
 
   const diagnostics: Diagnostic[] = [];
 

@@ -18,6 +18,10 @@ import type { AgentRule, AgentLintContext, AgentRuleResult } from "../types.js";
  * Fenced code blocks are skipped entirely. They are full of illustrative and
  * hypothetical paths (`src/your-app.ts`), and flagging those would train users
  * to ignore this rule, which is worse than not having it.
+ *
+ * So are lines that report a path as removed, and anything a line offers as an
+ * example. Whether a path-shaped token is a claim this repo can be held to is
+ * the resolver's decision — see `createReferenceResolver`.
  */
 
 /** A path-shaped token: has a directory separator, or a known source extension. */
@@ -67,6 +71,16 @@ function fencedLines(lines: string[]): Set<number> {
   return fenced;
 }
 
+/**
+ * A line that reports a path as gone. "Removed: `portal.css`" is a changelog
+ * entry about a file that is correctly absent, not a pointer to it.
+ */
+const REPORTS_ABSENCE =
+  /\b(?:removed?|removal|deleted?|renamed?|moved|dropped|retired|replaced|no longer|does not exist)\b/i;
+
+/** Text after this on a line is an illustration: "(e.g. `src/web/AGENTS.md`)". */
+const INTRODUCES_EXAMPLE = /\b(?:e\.g\.|for example|for instance|such as)/i;
+
 export interface ExtractedReference {
   path: string;
   /** 1-indexed, to match how every other diagnostic in specdx reports lines. */
@@ -81,12 +95,20 @@ export function extractReferences(lines: string[]): ExtractedReference[] {
 
   lines.forEach((line, index) => {
     if (skip.has(index)) return;
+    // Judge the prose, not the path: `docs/removed.md` reports nothing.
+    if (REPORTS_ABSENCE.test(line.replace(/`[^`\n]*`|\]\([^)]*\)/g, ""))) return;
+    const exampleFrom = INTRODUCES_EXAMPLE.exec(line)?.index ?? Infinity;
 
     const candidates: string[] = [];
+    const collect = (pattern: RegExp) => {
+      for (const match of line.matchAll(pattern)) {
+        if (match.index < exampleFrom) candidates.push(match[1]!);
+      }
+    };
     // Inline code spans.
-    for (const match of line.matchAll(/`([^`\n]+)`/g)) candidates.push(match[1]!);
+    collect(/`([^`\n]+)`/g);
     // Relative Markdown links. The leading `!` form (images) counts too.
-    for (const match of line.matchAll(/\]\((?!https?:|#)([^)\s]+)\)/g)) candidates.push(match[1]!);
+    collect(/\]\((?!https?:|#)([^)\s]+)\)/g);
 
     for (const raw of candidates) {
       const candidate = normalise(raw.trim());
