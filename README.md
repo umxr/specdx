@@ -1,23 +1,48 @@
 # specdx
 
-> Keep AI coding sessions grounded in specs your team actually maintains.
+> Find the stale parts of the documents your coding agent reads.
 
 [![npm version](https://img.shields.io/npm/v/specdx)](https://www.npmjs.com/package/specdx)
 [![license](https://img.shields.io/npm/l/specdx)](LICENSE)
 [![CI](https://github.com/umxr/specdx/actions/workflows/ci.yml/badge.svg)](https://github.com/umxr/specdx/actions/workflows/ci.yml)
 
-specdx gives your PRDs, technical designs, user stories and API contracts a
+specdx is a linter for the documents an AI coding agent reads: your `CLAUDE.md`
+and `AGENTS.md` today, and a suite of specs if you keep one. No LLM calls in the
+pipeline, no API key, deterministic enough to gate a pull request on.
+
+## Try it on a repo you already have
+
+No install, no config. In any repository with a `CLAUDE.md` or an `AGENTS.md`:
+
+```bash
+npx specdx lint
+```
+
+```
+⚠ warn  AGENTS.md refers to "../VERSIONING.md", which does not exist. An agent
+        told to look there will not find it.  (agents/stale-references)
+        AGENTS.md:134
+```
+
+It checks that every path the file names still exists, that the file is
+organised under headings, and that it fits a token budget. The first check is
+the one that matters: an instruction file that points at a file which moved
+sends every agent session to the wrong place.
+
+The rule is tuned on the instruction files of twelve public repositories, and it
+is not perfect. It leaves alone git refs, import specifiers, container images,
+paths git ignores, and paths a line reports as removed. It cannot tell a deleted
+file from one that exists only at run time, so read a finding before you act on
+it. [More on what it checks](#linting-agentsmd-and-claudemd).
+
+## Add a spec suite
+
+specdx also gives PRDs, technical designs, user stories and API contracts a
 schema, lints them for the gaps an LLM will trip over, and packs the relevant
-ones into a token budget before you start coding. No LLM calls in the pipeline,
-no API key, deterministic enough to gate a pull request on.
+ones into a token budget before you start coding.
 
 ```bash
 npm install -D specdx
-```
-
-## Quick start
-
-```bash
 npx specdx init --template lightweight   # scaffold specs/ and spec.config.yaml
 npx specdx lint                          # find the gaps
 ```
@@ -280,6 +305,13 @@ exist and names they must export.
 Accuracy feedback is what graduates these to stable.
 
 ## How it compares
+
+**Spec Kit, BMAD, Kiro, OpenSpec** are workflows. They take you from an idea to
+a spec to a task list, and an LLM writes most of it. specdx is not a workflow and
+does not write specs. It is a check with no model in it, for the part those
+tools leave to a second LLM pass: is this document still true, and is it fit to
+build from. It reads its own spec format; it does not read a Spec Kit or Kiro
+feature folder. The `CLAUDE.md` and `AGENTS.md` lint works beside any of them.
 
 **Markdown linters** (markdownlint, remark-lint) check formatting. specdx checks
 semantics: required sections by spec type, cross-reference validity, dependency
