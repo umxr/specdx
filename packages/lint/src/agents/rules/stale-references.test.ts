@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { createReferenceResolver } from "../resolve-reference.js";
 import { extractReferences, staleReferencesRule } from "./stale-references.js";
 import type { AgentFile, AgentLintContext } from "../types.js";
 
@@ -127,5 +128,67 @@ describe("agents/stale-references", () => {
       "a/one.ts",
       "a/three.ts",
     ]);
+  });
+});
+
+describe("lines that are not pointers", () => {
+  it("skips a line that reports a path as removed", () => {
+    const refs = extractReferences([
+      "- **Removed:** the bridge, `kihub-fonts.css` and `portal.css`.",
+    ]);
+    expect(refs).toEqual([]);
+  });
+
+  it("judges the prose, not a path that happens to contain the word", () => {
+    expect(paths("See `docs/removed.md`.")).toEqual(["docs/removed.md"]);
+  });
+
+  it("skips a path a line offers as an example", () => {
+    const refs = extractReferences([
+      "Move detail into a nested `AGENTS.md` (e.g. `src/web/AGENTS.md`) instead.",
+    ]);
+    expect(refs.map((r) => r.path)).toEqual(["AGENTS.md"]);
+  });
+});
+
+// Every case below is a finding the rule reported against a public repository
+// and that a person reading it would call wrong.
+describe("createReferenceResolver: references it cannot hold the repo to", () => {
+  const files = ["src", "src/tools", "src/tools/admin.ts", "README.md"];
+  const resolve = createReferenceResolver(files, {
+    isIgnored: (reference) => reference === ".local/state.json" || reference === "apps/web/.env",
+  });
+
+  it.each([
+    ["a git ref", "origin/main"],
+    ["an import specifier", "next/font/local"],
+    ["a CSS class", "bg-black/50"],
+    ["a container image", "ghcr.io/owner/image"],
+    ["an owner/repo slug", "owner/repo"],
+  ])("does not flag %s", (_kind, reference) => {
+    expect(resolve(reference)).toBe(true);
+  });
+
+  it("does not flag a path under a directory the index never walks", () => {
+    expect(resolve("dist/extension.js")).toBe(true);
+    expect(resolve(".next/standalone")).toBe(true);
+  });
+
+  it("does not flag a path git ignores", () => {
+    expect(resolve(".local/state.json")).toBe(true);
+    expect(resolve("apps/web/.env")).toBe(true);
+  });
+
+  it("still flags a missing file with an extension, whatever its first segment", () => {
+    expect(resolve("config/app.yaml")).toBe(false);
+    expect(resolve("../VERSIONING.md")).toBe(false);
+  });
+
+  it("still flags an extensionless path whose first segment is in the repo", () => {
+    expect(resolve("src/missing-dir")).toBe(false);
+  });
+
+  it("flags a missing path when no ignore check is supplied", () => {
+    expect(createReferenceResolver(files)(".local/state.json")).toBe(false);
   });
 });

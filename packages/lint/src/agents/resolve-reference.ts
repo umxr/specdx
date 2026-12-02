@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { join, sep } from "node:path";
 
@@ -82,6 +83,33 @@ export function isPlaceholder(reference: string): boolean {
   return PLACEHOLDER_STEMS.has(stem.toLowerCase());
 }
 
+/** `main.ts`, `.env`, `Dockerfile.dev` — a last segment that names a file type. */
+const HAS_EXTENSION = /\.[A-Za-z][A-Za-z0-9]{0,9}$/;
+
+/**
+ * Ask git whether it ignores a path. False when git is absent, the directory
+ * is not a repository, or the path leaves it — "cannot tell" must not excuse a
+ * reference.
+ */
+export function createGitIgnoreCheck(configDir: string): (reference: string) => boolean {
+  return (reference: string): boolean => {
+    try {
+      execFileSync("git", ["check-ignore", "-q", "--", reference], {
+        cwd: configDir,
+        stdio: "ignore",
+      });
+      return true; // exit 0: ignored
+    } catch {
+      return false; // exit 1: not ignored; anything else: cannot tell
+    }
+  };
+}
+
+export interface ReferenceResolverOptions {
+  /** Is this path one the repo deliberately does not track? */
+  isIgnored?: (reference: string) => boolean;
+}
+
 /**
  * Does a reference in an agent file point at something real?
  *
@@ -93,8 +121,25 @@ export function isPlaceholder(reference: string): boolean {
  *
  * A path that was renamed or deleted still matches nothing, which is the case
  * the rule exists for.
+ *
+ * A reference also resolves when it is not a claim this index can judge. Run
+ * against twelve public repositories, 53 of the rule's 58 findings were of
+ * three kinds, and none of them is rot:
+ *
+ * - **Not a path.** `origin/main`, `next/font`, `bg-black/50`,
+ *   `ghcr.io/owner/image`, `tools/list` are a git ref, an import specifier, a
+ *   CSS class, a container image and an RPC method. A slash does not make a
+ *   path. An extensionless reference is a claim only when its first segment
+ *   names something in this repo.
+ * - **Under a directory the index skips.** `dist/extension.js` can never be
+ *   found, because `dist` is never walked.
+ * - **Ignored by git.** `.env` and `.local/state.json` are absent from a clean
+ *   checkout by design.
  */
-export function createReferenceResolver(files: string[]): (reference: string) => boolean {
+export function createReferenceResolver(
+  files: string[],
+  options: ReferenceResolverOptions = {},
+): (reference: string) => boolean {
   const exact = new Set(files);
   // Bucket by basename so a lookup is not a scan of the whole index per
   // reference. Directory references are keyed by their own last segment.
@@ -111,15 +156,24 @@ export function createReferenceResolver(files: string[]): (reference: string) =>
     if (exact.has(normalised)) return true;
     if (isPlaceholder(normalised)) return true;
 
-    const last = normalised.split("/").pop();
+    const segments = normalised.split("/");
+    const last = segments[segments.length - 1];
     if (!last) return false;
-    const candidates = byLastSegment.get(last);
-    if (!candidates) return false;
 
     // Suffix must land on a path boundary: `b.ts` must not satisfy `sub/b.ts`
     // by matching `other/sub-thing/b.ts`.
-    return candidates.some(
-      (candidate) => candidate === normalised || candidate.endsWith(`/${normalised}`),
-    );
+    const candidates = byLastSegment.get(last) ?? [];
+    if (candidates.some((c) => c === normalised || c.endsWith(`/${normalised}`))) return true;
+
+    if (segments.some((segment) => SKIP_DIRECTORIES.has(segment))) return true;
+    if (
+      segments.length > 1 &&
+      !HAS_EXTENSION.test(last) &&
+      segments[0] !== ".." &&
+      !byLastSegment.has(segments[0]!)
+    ) {
+      return true;
+    }
+    return options.isIgnored?.(normalised) ?? false;
   };
 }
