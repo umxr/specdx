@@ -1,5 +1,27 @@
 # specdx
 
+## 0.6.2
+
+### Patch Changes
+
+- 840f592: The plugin's session-start hook is about five times faster from a marketplace
+  install
+
+  A marketplace install has no built CLI, so the hook starts specdx with `npx`.
+  It made two `npx` calls, one after the other, and each one asked the registry
+  for the latest version: 2.6 to 4.6 seconds before a session could start. The
+  hook now pins `npx` to the plugin's own version, which lets `npx` answer from
+  its cache, and runs `validate` and `graph` at the same time: about 0.9 seconds.
+  The pin also means the CLI the hook runs matches the skills installed with it.
+
+- 840f592: Move to zod 4 so consumers can clear GHSA-mrhx-c7xc-m3w5
+
+  specdx declared `zod: ^3.23.0`. The advisory covers every zod version below
+  4.6.6 and has no 3.x fix, so `npm audit` in a project that installs specdx
+  showed a high finding that nothing could remove. specdx now declares
+  `zod: ^4.6.6` and `@modelcontextprotocol/sdk: ^1.32.0`. zod is used only for the
+  MCP tool input schemas, and the seven tools list and run as before.
+
 ## 0.6.1
 
 ### Patch Changes

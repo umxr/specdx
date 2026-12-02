@@ -1,6 +1,6 @@
 {
   "name": "specdx",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Lint the documents your coding agent reads: CLAUDE.md, AGENTS.md and specs. Deterministic, no LLM calls, no config needed.",
   "type": "module",
   "license": "MIT",
