@@ -25,3 +25,13 @@ jobs:
       # The plugin manifest and hooks schema are only validated by the Claude
       # Code CLI. A malformed hooks.json shipped undetected until this ran.
       - run: pnpm check-plugin-version
+      # specdx lints its own AGENTS.md. `lint` exits 0 on warnings, and a gate
+      # that cannot fail is not a gate, so any warning or error fails here.
+      - name: Lint AGENTS.md with specdx
+        run: |
+          node packages/cli/dist/main.js lint --format github
+          node packages/cli/dist/main.js lint --format json | node -e '
+            const found = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const bad = found.filter((d) => d.severity !== "info");
+            if (bad.length > 0) { console.error(bad.length + " problem(s) in the agent files"); process.exit(1); }
+          '
