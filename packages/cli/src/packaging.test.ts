@@ -175,10 +175,7 @@ describe("published artifact", () => {
     // `sdx_` (MCP tool names) and `specdx` do not match \bsdx\b.
     // Two uses of the word are not commands and are allowed: the URL of the
     // reference page, and the maintainer sentence, which names the toolchain.
-    const notACommand = [
-      "umar.codes/sdx",
-      "creator of the sdx spec-driven development toolchain",
-    ];
+    const notACommand = ["umar.codes/sdx", "creator of the sdx spec-driven development toolchain"];
     const offenders: string[] = [];
     for (const path of packed) {
       if (!/\.(js|cjs|md)$/.test(path) || path.endsWith(".map")) continue;
