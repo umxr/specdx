@@ -173,12 +173,16 @@ describe("published artifact", () => {
     // class was fixed in skills and the README earlier but never swept across
     // the dist, so this asserts over every packed .js and .md file.
     // `sdx_` (MCP tool names) and `specdx` do not match \bsdx\b.
+    // Two uses of the word are not commands and are allowed: the URL of the
+    // reference page, and the maintainer sentence, which names the toolchain.
+    const notACommand = ["umar.codes/sdx", "creator of the sdx spec-driven development toolchain"];
     const offenders: string[] = [];
     for (const path of packed) {
       if (!/\.(js|cjs|md)$/.test(path) || path.endsWith(".map")) continue;
       const content = readFileSync(join(pkgRoot, path), "utf-8");
       for (const [i, line] of content.split("\n").entries()) {
-        if (/\bsdx\b(?!_)/.test(line))
+        const checked = notACommand.reduce((l, allowed) => l.split(allowed).join(""), line);
+        if (/\bsdx\b(?!_)/.test(checked))
           offenders.push(`${path}:${i + 1}: ${line.trim().slice(0, 100)}`);
       }
     }

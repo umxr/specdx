@@ -10,6 +10,9 @@ specdx is a linter for the documents an AI coding agent reads: your `CLAUDE.md`
 and `AGENTS.md` today, and a suite of specs if you keep one. No LLM calls in the
 pipeline, no API key, deterministic enough to gate a pull request on.
 
+Full documentation and design rationale: **[umar.codes/sdx](https://umar.codes/sdx)**,
+a living reference page, revised as the toolchain changes.
+
 ## Try it on a repo you already have
 
 No install, no config. In any repository with a `CLAUDE.md` or an `AGENTS.md`:
@@ -325,6 +328,10 @@ suite into context an LLM can actually use.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, writing custom
 lint rules, and the PR process.
+
+## Maintainer
+
+[Umar Gora](https://umar.codes) is a senior software engineer at NearForm, creator of the sdx spec-driven development toolchain, and founder of Deen Developers.
 
 ## License
 
